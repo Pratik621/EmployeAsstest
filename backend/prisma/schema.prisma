@@ -1,0 +1,335 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  INACTIVE
+  RESIGNED
+  TERMINATED
+}
+
+enum AssetStatus {
+  AVAILABLE
+  ASSIGNED
+  UNDER_REPAIR
+  DAMAGED
+  LOST
+  RETIRED
+  DISPOSED
+}
+
+enum AssetCondition {
+  NEW
+  GOOD
+  FAIR
+  DAMAGED
+}
+
+enum AssignmentStatus {
+  ACTIVE
+  RETURNED
+}
+
+enum LogAction {
+  ASSET_CREATED
+  ASSET_UPDATED
+  ASSIGNED
+  RETURNED
+  REASSIGNED
+  SENT_FOR_REPAIR
+  REPAIR_COMPLETED
+  MARKED_DAMAGED
+  MARKED_LOST
+  RETIRED
+  DISPOSED
+}
+
+enum ClearanceStatus {
+  PENDING
+  PARTIALLY_CLEARED
+  FULLY_CLEARED
+}
+
+enum MaintenanceStatus {
+  IN_PROGRESS
+  COMPLETED
+}
+
+// ---------------------------------------------------------------- access
+
+model Role {
+  id    Int    @id @default(autoincrement())
+  name  String @unique // SUPER_ADMIN | IT_ADMIN | HR | VIEWER
+  label String
+  users User[]
+
+  @@map("roles")
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  name         String
+  email        String   @unique
+  passwordHash String
+  roleId       Int
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  role          Role                  @relation(fields: [roleId], references: [id])
+  assignments   AssetAssignment[]
+  returns       AssetReturn[]
+  logs          AssetLog[]
+  maintenance   MaintenanceRecord[]
+  clearances    EmployeeExitClearance[]
+  notifications Notification[]
+
+  @@index([roleId])
+  @@map("users")
+}
+
+// ---------------------------------------------------------------- people
+
+model Department {
+  id        Int        @id @default(autoincrement())
+  name      String     @unique
+  createdAt DateTime   @default(now())
+  employees Employee[]
+
+  @@map("departments")
+}
+
+model Employee {
+  id           Int            @id @default(autoincrement())
+  empCode      String         @unique
+  name         String
+  email        String         @unique
+  phone        String?
+  departmentId Int
+  designation  String?
+  joiningDate  DateTime?
+  managerId    Int?
+  status       EmployeeStatus @default(ACTIVE)
+  profileImage String?
+  qrToken      String         @unique
+  createdById  Int?
+  updatedById  Int?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  department  Department              @relation(fields: [departmentId], references: [id])
+  manager     Employee?               @relation("Reporting", fields: [managerId], references: [id])
+  reports     Employee[]              @relation("Reporting")
+  assignments AssetAssignment[]
+  returns     AssetReturn[]
+  logs        AssetLog[]
+  clearance   EmployeeExitClearance?
+
+  @@index([departmentId])
+  @@index([status])
+  @@index([name])
+  @@map("employees")
+}
+
+// ---------------------------------------------------------------- assets
+
+model AssetCategory {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique
+  prefix      String   @unique @db.VarChar(6) // LAP, MOU ...
+  nextSeq     Int      @default(1) // counter used for LAP-0001 style ids
+  description String?
+  createdById Int?
+  updatedById Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  assets      Asset[]
+
+  @@map("asset_categories")
+}
+
+model Asset {
+  id             Int            @id @default(autoincrement())
+  assetCode      String         @unique
+  name           String
+  categoryId     Int
+  brand          String?
+  model          String?
+  serialNumber   String?        @unique
+  purchaseDate   DateTime?
+  purchaseCost   Decimal?       @db.Decimal(12, 2)
+  warrantyExpiry DateTime?
+  vendor         String?
+  description    String?       
+  condition      AssetCondition @default(NEW)
+  status         AssetStatus    @default(AVAILABLE)
+  qrToken        String         @unique
+  image          String?
+  isArchived     Boolean        @default(false)
+  createdById    Int?
+  updatedById    Int?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  category    AssetCategory       @relation(fields: [categoryId], references: [id])
+  assignments AssetAssignment[]
+  returns     AssetReturn[]
+  logs        AssetLog[]
+  maintenance MaintenanceRecord[]
+
+  @@index([categoryId])
+  @@index([status])
+  @@index([condition])
+  @@index([isArchived])
+  @@map("assets")
+}
+
+model AssetAssignment {
+  id             Int              @id @default(autoincrement())
+  batchId        String // groups assets handed over in one transaction (one receipt)
+  assetId        Int
+  employeeId     Int
+  assignedAt     DateTime
+  expectedReturn DateTime?
+  returnedAt     DateTime?
+  status         AssignmentStatus @default(ACTIVE)
+  remarks        String?         
+  assignedById   Int
+  // DB-level safeguard: holds assetId while ACTIVE and NULL once closed.
+  // UNIQUE + NULL-friendly in MySQL => an asset can never have two active assignments.
+  activeAssetId  Int?             @unique
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  asset      Asset         @relation(fields: [assetId], references: [id])
+  employee   Employee      @relation(fields: [employeeId], references: [id])
+  assignedBy User          @relation(fields: [assignedById], references: [id])
+  return     AssetReturn?
+  logs       AssetLog[]
+
+  @@index([assetId])
+  @@index([employeeId, status])
+  @@index([batchId])
+  @@map("asset_assignments")
+}
+
+model AssetReturn {
+  id             Int            @id @default(autoincrement())
+  assignmentId   Int            @unique
+  assetId        Int
+  employeeId     Int
+  returnedAt     DateTime
+  outcome        String // GOOD | FAIR | DAMAGED | NEEDS_REPAIR | LOST
+  condition      AssetCondition
+  remarks        String?       
+  images         Json?
+  receivedById   Int
+  createdAt      DateTime       @default(now())
+
+  assignment AssetAssignment @relation(fields: [assignmentId], references: [id])
+  asset      Asset           @relation(fields: [assetId], references: [id])
+  employee   Employee        @relation(fields: [employeeId], references: [id])
+  receivedBy User            @relation(fields: [receivedById], references: [id])
+
+  @@index([assetId])
+  @@index([employeeId])
+  @@map("asset_returns")
+}
+
+// Append-only. See prisma/sql/immutable_logs.sql for DB triggers that block UPDATE / DELETE.
+model AssetLog {
+  id           Int           @id @default(autoincrement())
+  assetId      Int
+  employeeId   Int?
+  action       LogAction
+  prevStatus   AssetStatus?
+  newStatus    AssetStatus?
+  condition    AssetCondition?
+  assignmentId Int?
+  performedById Int
+  remarks      String?      
+  createdAt    DateTime      @default(now())
+
+  asset       Asset            @relation(fields: [assetId], references: [id])
+  employee    Employee?        @relation(fields: [employeeId], references: [id])
+  assignment  AssetAssignment? @relation(fields: [assignmentId], references: [id])
+  performedBy User             @relation(fields: [performedById], references: [id])
+
+  @@index([assetId, createdAt])
+  @@index([employeeId])
+  @@index([action])
+  @@map("asset_logs")
+}
+
+model MaintenanceRecord {
+  id             Int               @id @default(autoincrement())
+  assetId        Int
+  issue          String           
+  vendor         String?
+  startDate      DateTime
+  completedDate  DateTime?
+  cost           Decimal?          @db.Decimal(12, 2)
+  remarks        String?          
+  status         MaintenanceStatus @default(IN_PROGRESS)
+  createdById    Int
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  asset     Asset @relation(fields: [assetId], references: [id])
+  createdBy User  @relation(fields: [createdById], references: [id])
+
+  @@index([assetId])
+  @@index([status])
+  @@map("maintenance_records")
+}
+
+// ---------------------------------------------------------------- offboarding
+
+model EmployeeExitClearance {
+  id            Int             @id @default(autoincrement())
+  employeeId    Int             @unique
+  status        ClearanceStatus @default(PENDING)
+  initiatedById Int
+  exitDate      DateTime?
+  notes         String?        
+  clearedAt     DateTime?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  employee    Employee @relation(fields: [employeeId], references: [id])
+  initiatedBy User     @relation(fields: [initiatedById], references: [id])
+
+  @@index([status])
+  @@map("employee_exit_clearance")
+}
+
+// ---------------------------------------------------------------- misc
+
+model Notification {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  title     String
+  message   String
+  link      String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}
+
+model SystemSetting {
+  key       String   @id
+  value     String  
+  updatedAt DateTime @updatedAt
+
+  @@map("system_settings")
+}
