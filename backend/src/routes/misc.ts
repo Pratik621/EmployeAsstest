@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { prisma } from '../prisma.js';
 import { HttpError, requirePerm } from '../middleware.js';
 import { idParam } from '../utils.js';
-import { uploadRoot } from '../upload.js';
+import { readUpload } from '../upload.js';
 
 // ---- roles / departments / settings / notifications / protected files
 
@@ -68,7 +68,10 @@ notifications.put('/:id/read', async (req, res) => {
 
 // Uploaded images are only served to signed-in users.
 export const files = Router();
-files.get('/:name', (req, res) => {
-  const name = path.basename(String(req.params.name));
-  res.sendFile(name, { root: uploadRoot }, (err) => { if (err && !res.headersSent) res.status(404).json({ message: 'File not found' }); });
+files.get('/:name', async (req, res) => {
+  const file = await readUpload(path.basename(String(req.params.name)));
+  if (!file) throw new HttpError(404, 'File not found');
+  res.setHeader('Content-Type', file.type);
+  res.setHeader('Cache-Control', 'private, max-age=3600');
+  res.send(file.buffer);
 });

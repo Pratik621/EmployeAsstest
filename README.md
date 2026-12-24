@@ -72,10 +72,14 @@ Lists accept `page`, `pageSize` (≤200), `q`, `sortBy`, `sortDir` and the filte
 | Reports | `GET /reports/:type` (`assets, available, assigned, employee-wise, department-wise, assignments, returns, pending-returns, damaged, lost, maintenance, employee-clearance`; filters `from, to, categoryId, departmentId, employeeId`; add `format=xlsx` for Excel) |
 | Admin | `GET /dashboard` · `GET/POST/PUT /users` · `GET /roles` · `GET/PUT /settings` · `GET /notifications` · `PUT /notifications/read-all` · `GET /files/:name` |
 
-## Deployment
+## Deployment (one Vercel project: frontend + API)
 
-1. Use your Supabase project; set `DATABASE_URL`, a fresh `JWT_SECRET` (≥48 random bytes), `CLIENT_URL` (your site's origin), `NODE_ENV=production` in `backend/.env`.
-2. `cd server && npm ci && npx prisma migrate deploy && npm run build && node dist/index.js` (keep alive with pm2/systemd). Seed only the roles: run the seed once, then delete the dev users or change their passwords.
-3. `cd client && npm ci && npm run build` and serve `frontend/dist` from nginx/any static host, with `/api` proxied to the Node process and every other path falling back to `index.html` (needed for `/scan/<token>` links). Terminate HTTPS at the proxy (camera scanning only works on HTTPS or localhost).
-4. In **Settings**, set the *public base URL* **before** printing stickers.
-5. Back up the database and the `backend/uploads` folder.
+`api/index.js` runs the Express app as a serverless function on /api/*, and `vercel.json` builds the frontend into the same project.
+
+1. Vercel > Import the repo. **Root Directory: the repo root** (not frontend/backend). Leave Build/Install/Output settings on defaults (vercel.json sets them); framework preset: Other.
+2. Environment variables (Settings > Environment Variables):
+   - `DATABASE_URL` – use the Supabase **Transaction pooler** string (port 6543) and add `?pgbouncer=true&connection_limit=1` at the end (serverless opens many short connections).
+   - `SUPABASE_URL`, `SUPABASE_SECRET_KEY`
+   - `JWT_SECRET` (long random), `JWT_EXPIRES_IN=8h`, `CLIENT_URL` = your Vercel site URL
+3. Deploy. Uploaded images are stored in a private Supabase Storage bucket named `uploads` (created automatically).
+4. In **Settings** inside the app, set the public base URL before printing QR stickers.

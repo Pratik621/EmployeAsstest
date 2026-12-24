@@ -1,0 +1,15 @@
+{
+  "installCommand": "npm install --prefix backend --include=dev && npm install --prefix frontend --include=dev",
+  "buildCommand": "npm run build --prefix backend && npm run build --prefix frontend",
+  "outputDirectory": "frontend/dist",
+  "functions": {
+    "api/index.js": {
+      "maxDuration": 30,
+      "includeFiles": "backend/{dist,node_modules/.prisma,node_modules/@prisma/client}/**"
+    }
+  },
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "/api" },
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
+  ]
+}

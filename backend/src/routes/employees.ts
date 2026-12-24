@@ -119,7 +119,7 @@ r.put('/:id', requirePerm('employees:write'), async (req, res) => {
   res.json(result);
 });
 
-r.post('/:id/image', requirePerm('employees:write'), upload.single('image'), async (req, res) => {
+r.post('/:id/image', requirePerm('employees:write'), ...upload.single('image'), async (req, res) => {
   if (!req.file) throw new HttpError(400, 'Choose an image');
   res.json(await prisma.employee.update({ where: { id: idParam(req) }, data: { profileImage: req.file.filename, updatedById: req.user!.id } }));
 });

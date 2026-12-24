@@ -16,7 +16,7 @@ const include = {
 } as const;
 
 // multipart/form-data: fields + optional images[]
-r.post('/', requirePerm('returns:write'), upload.array('images', 4), async (req, res) => {
+r.post('/', requirePerm('returns:write'), ...upload.array('images', 4), async (req, res) => {
   const d = z.object({
     assignmentId: z.coerce.number().int(),
     returnedAt: z.string().min(1).transform((s) => new Date(s)),

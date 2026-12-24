@@ -212,7 +212,7 @@ r.post('/:id/restore', requirePerm('assets:write'), async (req, res) => {
   res.json({ ok: true });
 });
 
-r.post('/:id/image', requirePerm('assets:write'), upload.single('image'), async (req, res) => {
+r.post('/:id/image', requirePerm('assets:write'), ...upload.single('image'), async (req, res) => {
   if (!req.file) throw new HttpError(400, 'Choose an image');
   res.json(await prisma.asset.update({ where: { id: idParam(req) }, data: { image: req.file.filename, updatedById: req.user!.id } }));
 });

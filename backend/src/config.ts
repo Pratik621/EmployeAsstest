@@ -7,7 +7,8 @@ const schema = z.object({
   JWT_EXPIRES_IN: z.string().default('8h'),
   PORT: z.coerce.number().default(4000),
   CLIENT_URL: z.string().default('http://localhost:5173'),
-  UPLOAD_DIR: z.string().default('uploads'),
+  SUPABASE_URL: z.string().url(),
+  SUPABASE_SECRET_KEY: z.string().min(10),
   NODE_ENV: z.string().default('development'),
 });
 
